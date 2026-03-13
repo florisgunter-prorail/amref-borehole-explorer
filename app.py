@@ -7,6 +7,7 @@ import matplotlib
 import numpy as np
 import rasterio
 from rasterio.io import MemoryFile
+from shapely.geometry import shape, mapping
 import streamlit as st
 from streamlit_folium import st_folium
 
@@ -17,11 +18,7 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-TURBO_GRADIENT = (
-    "linear-gradient(to right, "
-    "#30123b, #4145ab, #4675ed, #39a2fc, #1bd0d5, "
-    "#24f0a1, #7dff56, #c8ef34, #faba39, #f66b19, #7a0403)"
-)
+RASTER_GRADIENT = "linear-gradient(to right, #ffffff, #d9d9d9, #bdbdbd, #969696, #636363, #252525)"
 
 st.markdown(
     """
@@ -200,7 +197,7 @@ LAYER_COLORS = [
     {"color": "#84cc16", "fill": "#84cc16"},
 ]
 
-KENYA_CENTER = [-1.0, 37.9]
+KENYA_CENTER = [-5.0, 37.9]
 KENYA_ZOOM = 7
 
 if "layers" not in st.session_state:
@@ -234,11 +231,11 @@ def get_layer_color(index: int) -> dict:
     return LAYER_COLORS[index % len(LAYER_COLORS)]
 
 
-MAX_RASTER_DIM = 512
+MAX_RASTER_DIM = 4096
 
 
 def _process_raster(band_raw, nodata, bounds, h, w):
-    """Normalize a raw band array and apply the turbo colormap."""
+    """Normalize a raw band array and apply the Greys colormap."""
     band = band_raw.astype(np.float64)
 
     if nodata is not None:
@@ -256,7 +253,7 @@ def _process_raster(band_raw, nodata, bounds, h, w):
     else:
         normalized = np.clip((band - p2) / (p98 - p2), 0, 1)
 
-    colormap = matplotlib.colormaps["turbo"]
+    colormap = matplotlib.colormaps["Greys"]
     rgba = colormap(normalized)
     rgba[mask] = [0, 0, 0, 0]
     rgba_uint8 = (rgba * 255).astype(np.uint8)
@@ -297,6 +294,16 @@ def _is_point_layer(geojson: dict) -> bool:
     )
 
 
+def _is_line_layer(geojson: dict) -> bool:
+    features = geojson.get("features", [])
+    if not features:
+        return False
+    return all(
+        (f.get("geometry") or {}).get("type") in ("LineString", "MultiLineString")
+        for f in features
+    )
+
+
 @st.cache_data
 def load_tiff_from_disk(path: str) -> dict | None:
     """Read a GeoTIFF from disk (cached, returns a copy each call)."""
@@ -330,15 +337,50 @@ def load_geojson_from_disk(path: str) -> dict | None:
         return None
 
 
+@st.cache_data
+def load_and_simplify_geojson(path: str, tolerance: float = 0.001) -> dict | None:
+    """Read a GeoJSON file, simplify geometries to reduce coordinate count."""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if data.get("type") not in ("FeatureCollection", "Feature", "GeometryCollection") and "coordinates" not in data:
+            return None
+        if data.get("type") == "Feature":
+            data = {"type": "FeatureCollection", "features": [data]}
+        elif "coordinates" in data:
+            data = {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": data, "properties": {}}]}
+
+        simplified = []
+        for feature in data.get("features", []):
+            geom = feature.get("geometry")
+            if geom is None:
+                continue
+            try:
+                shp = shape(geom).simplify(tolerance, preserve_topology=True)
+                if not shp.is_empty:
+                    simplified.append({
+                        "type": "Feature",
+                        "geometry": mapping(shp),
+                        "properties": feature.get("properties", {}),
+                    })
+            except Exception:
+                simplified.append(feature)
+
+        return {"type": "FeatureCollection", "features": simplified}
+    except Exception:
+        return None
+
+
+
 def format_layer_name(filename: str) -> str:
-    name = os.path.splitext(filename)[0]
+    name = os.path.splitext(os.path.basename(filename))[0]
     return name.replace("_", " ").replace("-", " ")
 
 
 def raster_legend_html(vmin: float, vmax: float) -> str:
     return (
         f'<div style="margin: 2px 0 8px 1.75rem;">'
-        f'<div class="legend-bar" style="background: {TURBO_GRADIENT};"></div>'
+        f'<div class="legend-bar" style="background: {RASTER_GRADIENT};"></div>'
         f'<div class="legend-labels"><span>{vmin:.1f}</span><span>{vmax:.1f}</span></div>'
         f'</div>'
     )
@@ -354,6 +396,11 @@ def heatmap_legend_html() -> str:
     )
 
 
+def _load_vector_base_layer(info: dict) -> dict | None:
+    """Load a vector base layer using the appropriate loader."""
+    return load_and_simplify_geojson(info["path"])
+
+
 # ── Discover base data layers ────────────────────────────────────────────────
 
 _APP_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -361,14 +408,16 @@ DATA_DIR = os.path.join(_APP_DIR, "data")
 BASE_LAYERS_INFO = []
 
 if os.path.isdir(DATA_DIR):
-    for fname in sorted(os.listdir(DATA_DIR)):
-        fpath = os.path.join(DATA_DIR, fname)
-        if not os.path.isfile(fpath):
-            continue
-        if fname.lower().endswith((".geojson", ".json")):
-            BASE_LAYERS_INFO.append({"file": fname, "path": fpath, "type": "vector"})
-        elif fname.lower().endswith((".tif", ".tiff")):
-            BASE_LAYERS_INFO.append({"file": fname, "path": fpath, "type": "raster"})
+    for dirpath, _dirnames, filenames in os.walk(DATA_DIR):
+        for fname in sorted(filenames):
+            fpath = os.path.join(dirpath, fname)
+            fl = fname.lower()
+            if fl.endswith((".geojson", ".json")):
+                label = os.path.relpath(fpath, DATA_DIR)
+                BASE_LAYERS_INFO.append({"file": label, "path": fpath, "type": "vector"})
+            elif fl.endswith((".tif", ".tiff")):
+                label = os.path.relpath(fpath, DATA_DIR)
+                BASE_LAYERS_INFO.append({"file": label, "path": fpath, "type": "raster"})
 
 # ── Sidebar ──────────────────────────────────────────────────────────────────
 
@@ -392,9 +441,10 @@ for info in BASE_LAYERS_INFO:
                 base_layer_data[info["file"]] = {"type": "raster", "raster": rdata}
                 st.sidebar.markdown(raster_legend_html(rdata["vmin"], rdata["vmax"]), unsafe_allow_html=True)
         else:
-            gdata = load_geojson_from_disk(info["path"])
+            gdata = _load_vector_base_layer(info)
             if gdata is not None:
                 is_point = _is_point_layer(gdata)
+                is_line = _is_line_layer(gdata)
                 point_mode = "Heatmap"
                 if is_point:
                     point_mode = st.sidebar.radio(
@@ -406,7 +456,8 @@ for info in BASE_LAYERS_INFO:
                     )
                 base_layer_data[info["file"]] = {
                     "type": "vector", "geojson": gdata,
-                    "is_point": is_point, "point_mode": point_mode,
+                    "is_point": is_point, "is_line": is_line,
+                    "point_mode": point_mode,
                 }
                 if is_point and point_mode == "Heatmap":
                     st.sidebar.markdown(heatmap_legend_html(), unsafe_allow_html=True)
@@ -514,28 +565,6 @@ m = folium.Map(
     tiles="CartoDB positron",
 )
 
-if show_roads:
-    folium.TileLayer(
-        tiles="https://tiles.stadiamaps.com/tiles/stamen_toner_lines/{z}/{x}/{y}{r}.png",
-        attr="Stamen Toner Lines via Stadia Maps",
-        name="Roads",
-        overlay=True,
-        control=False,
-    ).add_to(m)
-
-    m.get_root().header.add_child(folium.Element("""
-    <style>
-        .leaflet-tile-pane .leaflet-layer:last-child img {
-            filter:
-                drop-shadow(1px 0 0 #dc2626)
-                drop-shadow(-1px 0 0 #dc2626)
-                drop-shadow(0 1px 0 #dc2626)
-                drop-shadow(0 -1px 0 #dc2626)
-                drop-shadow(0 0 2px #dc2626);
-        }
-    </style>
-    """))
-
 fg = folium.FeatureGroup(name="data_layers")
 
 for fname, bdata in base_layer_data.items():
@@ -579,6 +608,16 @@ for fname, bdata in base_layer_data.items():
                         max_zoom=13,
                         min_opacity=0.3,
                     ).add_to(fg)
+        elif bdata.get("is_line"):
+            folium.GeoJson(
+                geojson,
+                name=fname,
+                style_function=lambda _: {
+                    "color": "#475569",
+                    "weight": 1.5,
+                    "opacity": 0.8,
+                },
+            ).add_to(fg)
         else:
             folium.GeoJson(
                 geojson,
@@ -651,11 +690,51 @@ for idx, (name, layer) in enumerate(st.session_state.layers.items()):
                 marker_kwds={"radius": 6},
             ).add_to(fg)
 
+if show_roads:
+    folium.TileLayer(
+        tiles="https://tiles.stadiamaps.com/tiles/stamen_toner_lines/{z}/{x}/{y}{r}.png",
+        attr="Stamen Toner Lines via Stadia Maps",
+        name="Roads",
+        overlay=True,
+        control=False,
+    ).add_to(m)
+
+    map_name = m.get_name()
+    m.get_root().html.add_child(folium.Element(
+        "{% raw %}"
+        "<script>"
+        "  (function() {"
+        "    var m = " + map_name + ";"
+        "    m.createPane('roads');"
+        "    m.getPane('roads').style.zIndex = 450;"
+        "    m.eachLayer(function(l) {"
+        "      if (l._url && l._url.indexOf('toner_lines') !== -1) {"
+        "        l.options.pane = 'roads';"
+        "        l.remove();"
+        "        l.addTo(m);"
+        "      }"
+        "    });"
+        "  })();"
+        "</script>"
+        "<style>"
+        "  .leaflet-roads-pane img {"
+        "    filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000);"
+        "  }"
+        "</style>"
+        "{% endraw %}"
+    ))
+
+map_key_parts = sorted(base_layer_data.keys())
+map_key_parts += [f"{k}:{v.get('point_mode','')}" for k, v in base_layer_data.items()]
+map_key_parts += [name for name, layer in st.session_state.layers.items() if layer["visible"]]
+map_key_parts.append(str(show_roads))
+map_key = "map_" + "_".join(map_key_parts)
+
 st_folium(
     m,
     feature_group_to_add=fg,
     width="100%",
     height=2000,
     returned_objects=[],
-    key="main_map",
+    key=map_key,
 )
