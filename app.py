@@ -1,294 +1,288 @@
-from pathlib import Path
+import json
 
 import folium
-import numpy as np
-import rasterio
 import streamlit as st
-from folium.raster_layers import ImageOverlay
-from rasterio.enums import Resampling
-from rasterio.io import MemoryFile
-from rasterio.transform import array_bounds
-from rasterio.warp import calculate_default_transform, reproject
 from streamlit_folium import st_folium
 
-
-st.set_page_config(page_title="Kenya Map", layout="wide")
-st.title("Kenya")
-
-LEGEND_COLORS = np.array(
-    [
-        [68, 1, 84],
-        [59, 82, 139],
-        [33, 145, 140],
-        [94, 201, 97],
-        [253, 231, 37],
-    ],
-    dtype=np.float32,
+st.set_page_config(
+    page_title="Borehole Explorer",
+    page_icon="🗺️",
+    layout="wide",
+    initial_sidebar_state="expanded",
 )
 
+st.markdown(
+    """
+    <style>
+        [data-testid="stAppViewContainer"] {
+            background: #0f172a;
+        }
 
-def discover_local_tiffs() -> dict[str, Path]:
-    data_dir = Path("data")
-    if not data_dir.exists():
-        return {}
+        [data-testid="stMainBlockContainer"] {
+            max-width: 100%;
+            padding: 0;
+        }
 
-    tif_paths = sorted(data_dir.glob("*.tif")) + sorted(data_dir.glob("*.tiff"))
-    return {path.stem: path for path in tif_paths}
+        [data-testid="stSidebar"] {
+            background: #1e293b;
+            border-right: 1px solid #334155;
+        }
+
+        [data-testid="stSidebar"] [data-testid="stMarkdown"] p,
+        [data-testid="stSidebar"] [data-testid="stMarkdown"] span,
+        [data-testid="stSidebar"] label {
+            color: #e2e8f0 !important;
+        }
+
+        [data-testid="stSidebar"] .stFileUploader {
+            background: #0f172a;
+            border: 2px dashed #475569;
+            border-radius: 12px;
+            padding: 1rem;
+            transition: border-color 0.2s;
+        }
+
+        [data-testid="stSidebar"] .stFileUploader:hover {
+            border-color: #60a5fa;
+        }
+
+        [data-testid="stSidebar"] .stCheckbox label span {
+            color: #cbd5e1 !important;
+        }
+
+        .sidebar-title {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: #f8fafc;
+            margin-bottom: 0.25rem;
+            letter-spacing: -0.02em;
+        }
+
+        .sidebar-subtitle {
+            font-size: 0.85rem;
+            color: #94a3b8;
+            margin-bottom: 1.5rem;
+        }
+
+        .section-header {
+            font-size: 0.7rem;
+            font-weight: 600;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            margin: 1.5rem 0 0.75rem;
+            padding-bottom: 0.5rem;
+            border-bottom: 1px solid #334155;
+        }
+
+        .layer-card {
+            background: #0f172a;
+            border: 1px solid #334155;
+            border-radius: 10px;
+            padding: 0.75rem 1rem;
+            margin-bottom: 0.5rem;
+            transition: border-color 0.15s;
+        }
+
+        .layer-card:hover {
+            border-color: #475569;
+        }
+
+        .layer-name {
+            color: #e2e8f0;
+            font-weight: 500;
+            font-size: 0.9rem;
+        }
+
+        .layer-meta {
+            color: #64748b;
+            font-size: 0.75rem;
+            margin-top: 0.15rem;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 2rem 1rem;
+            color: #475569;
+        }
+
+        .empty-state-icon {
+            font-size: 2.5rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .empty-state-text {
+            font-size: 0.9rem;
+            color: #64748b;
+            line-height: 1.5;
+        }
+
+        [data-testid="stSidebar"] .stAlert {
+            background: rgba(59, 130, 246, 0.08);
+            border: 1px solid rgba(59, 130, 246, 0.2);
+            border-radius: 10px;
+            color: #93c5fd;
+        }
+
+        .stApp header {
+            display: none;
+        }
+
+        iframe {
+            border-radius: 0 !important;
+        }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+LAYER_COLORS = [
+    {"color": "#3b82f6", "fill": "#3b82f6"},
+    {"color": "#10b981", "fill": "#10b981"},
+    {"color": "#f59e0b", "fill": "#f59e0b"},
+    {"color": "#ef4444", "fill": "#ef4444"},
+    {"color": "#8b5cf6", "fill": "#8b5cf6"},
+    {"color": "#ec4899", "fill": "#ec4899"},
+    {"color": "#06b6d4", "fill": "#06b6d4"},
+    {"color": "#84cc16", "fill": "#84cc16"},
+]
+
+if "layers" not in st.session_state:
+    st.session_state.layers = {}
 
 
-def read_raster(source) -> tuple[np.ndarray, np.ndarray, list[list[float]] | None, dict[str, str]]:
-    if hasattr(source, "getvalue"):
-        with MemoryFile(source.getvalue()) as memfile:
-            with memfile.open() as src:
-                return prepare_raster_for_display(src)
+def parse_geojson(uploaded_file) -> dict | None:
+    try:
+        content = uploaded_file.getvalue().decode("utf-8")
+        data = json.loads(content)
+        if data.get("type") not in ("FeatureCollection", "Feature", "GeometryCollection") and "coordinates" not in data:
+            return None
+        if data.get("type") == "Feature":
+            data = {"type": "FeatureCollection", "features": [data]}
+        elif "coordinates" in data:
+            data = {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": data, "properties": {}}]}
+        return data
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
 
-    with rasterio.open(source) as src:
-        return prepare_raster_for_display(src)
+
+def count_features(geojson: dict) -> int:
+    return len(geojson.get("features", []))
 
 
-def prepare_raster_for_display(src) -> tuple[np.ndarray, np.ndarray, list[list[float]] | None, dict[str, str]]:
-    band_count = min(src.count, 3) if src.count else 0
-    if band_count == 0:
-        raise ValueError("The TIFF file does not contain any raster bands.")
+def get_layer_color(index: int) -> dict:
+    return LAYER_COLORS[index % len(LAYER_COLORS)]
 
-    data = src.read(indexes=list(range(1, band_count + 1)), out_dtype="float32")
-    mask = src.dataset_mask()
-    bounds = None
 
-    if src.crs:
-        target_crs = "EPSG:4326"
-        if src.crs.to_string() != target_crs:
-            transform, width, height = calculate_default_transform(
-                src.crs,
-                target_crs,
-                src.width,
-                src.height,
-                *src.bounds,
+# ── Sidebar ──────────────────────────────────────────────────────────────────
+
+st.sidebar.markdown('<div class="sidebar-title">Borehole Explorer</div>', unsafe_allow_html=True)
+st.sidebar.markdown('<div class="sidebar-subtitle">Upload and visualize GeoJSON layers</div>', unsafe_allow_html=True)
+
+st.sidebar.markdown('<div class="section-header">Upload Layers</div>', unsafe_allow_html=True)
+
+uploaded_files = st.sidebar.file_uploader(
+    "Drop GeoJSON files here",
+    type=["geojson", "json"],
+    accept_multiple_files=True,
+    label_visibility="collapsed",
+)
+
+for uploaded_file in uploaded_files or []:
+    name = uploaded_file.name
+    if name not in st.session_state.layers:
+        geojson = parse_geojson(uploaded_file)
+        if geojson is not None:
+            st.session_state.layers[name] = {
+                "geojson": geojson,
+                "visible": True,
+                "feature_count": count_features(geojson),
+            }
+
+removed = [name for name in st.session_state.layers if name not in [f.name for f in (uploaded_files or [])]]
+for name in removed:
+    del st.session_state.layers[name]
+
+if st.session_state.layers:
+    st.sidebar.markdown('<div class="section-header">Layers</div>', unsafe_allow_html=True)
+
+    for idx, (name, layer) in enumerate(st.session_state.layers.items()):
+        color = get_layer_color(idx)
+        col_toggle, col_label = st.sidebar.columns([0.15, 0.85])
+        with col_toggle:
+            visible = st.checkbox(
+                "toggle",
+                value=layer["visible"],
+                key=f"vis_{name}",
+                label_visibility="collapsed",
             )
-            reprojected = np.zeros((band_count, height, width), dtype=np.float32)
-            reprojected_mask = np.zeros((height, width), dtype=np.uint8)
+            st.session_state.layers[name]["visible"] = visible
 
-            for band_index in range(band_count):
-                reproject(
-                    source=data[band_index],
-                    destination=reprojected[band_index],
-                    src_transform=src.transform,
-                    src_crs=src.crs,
-                    dst_transform=transform,
-                    dst_crs=target_crs,
-                    resampling=Resampling.bilinear,
-                )
-
-            reproject(
-                source=mask,
-                destination=reprojected_mask,
-                src_transform=src.transform,
-                src_crs=src.crs,
-                dst_transform=transform,
-                dst_crs=target_crs,
-                resampling=Resampling.nearest,
+        with col_label:
+            dot = f'<span style="color:{color["color"]}; font-size:1.2rem; vertical-align:middle;">●</span>'
+            display_name = name.replace(".geojson", "").replace(".json", "").replace("_", " ").replace("-", " ")
+            st.markdown(
+                f'{dot} <span class="layer-name">{display_name}</span>'
+                f'<div class="layer-meta">{layer["feature_count"]} feature{"s" if layer["feature_count"] != 1 else ""}</div>',
+                unsafe_allow_html=True,
             )
-
-            west, south, east, north = array_bounds(height, width, transform)
-            data = reprojected
-            mask = reprojected_mask
-            bounds = [[south, west], [north, east]]
-        else:
-            bounds = [[src.bounds.bottom, src.bounds.left], [src.bounds.top, src.bounds.right]]
-
-    image, legend = to_rgba_image(data, mask)
-    metadata = {
-        "bands": str(src.count),
-        "crs": src.crs.to_string() if src.crs else "missing",
-        "size": f"{src.width} x {src.height}",
-    }
-    if legend is not None:
-        metadata["legend_label"] = "Display range"
-        metadata["legend_min"] = f"{legend['min']:.2f}"
-        metadata["legend_max"] = f"{legend['max']:.2f}"
-    return image, mask, bounds, metadata
-
-
-def interpolate_colormap(values: np.ndarray) -> np.ndarray:
-    color_positions = np.linspace(0, 1, len(LEGEND_COLORS))
-    red = np.interp(values, color_positions, LEGEND_COLORS[:, 0])
-    green = np.interp(values, color_positions, LEGEND_COLORS[:, 1])
-    blue = np.interp(values, color_positions, LEGEND_COLORS[:, 2])
-    return np.stack([red, green, blue], axis=-1)
-
-
-def to_rgba_image(data: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, dict[str, float] | None]:
-    if data.shape[0] == 1:
-        valid_mask = (mask > 0) & np.isfinite(data[0])
-        if not np.any(valid_mask):
-            raise ValueError("The TIFF file only contains empty or invalid values.")
-
-        band = data[0]
-        valid_values = band[valid_mask]
-        value_min = float(np.nanpercentile(valid_values, 2))
-        value_max = float(np.nanpercentile(valid_values, 98))
-        if value_min == value_max:
-            value_min = float(np.nanmin(valid_values))
-            value_max = float(np.nanmax(valid_values))
-        if value_min == value_max:
-            value_max = value_min + 1.0
-
-        normalized = np.clip((band - value_min) / (value_max - value_min), 0, 1)
-        image = interpolate_colormap(normalized)
-        alpha = np.where(valid_mask, 255, 0).astype(np.uint8)
-        return np.dstack([image.astype(np.uint8), alpha]), {"min": value_min, "max": value_max}
-    elif data.shape[0] >= 3:
-        rgb = data[:3]
-    else:
-        rgb = np.repeat(data[:1], 3, axis=0)
-
-    valid_mask = (mask > 0) & np.all(np.isfinite(rgb), axis=0)
-    if not np.any(valid_mask):
-        raise ValueError("The TIFF file only contains empty or invalid values.")
-
-    valid_values = rgb[:, valid_mask]
-    value_min = float(np.nanpercentile(valid_values, 2))
-    value_max = float(np.nanpercentile(valid_values, 98))
-    if value_min == value_max:
-        value_min = float(np.nanmin(valid_values))
-        value_max = float(np.nanmax(valid_values))
-    if value_min == value_max:
-        value_max = value_min + 1.0
-
-    normalized = np.clip((rgb - value_min) / (value_max - value_min), 0, 1)
-    image = np.moveaxis((normalized * 255).astype(np.uint8), 0, -1)
-    alpha = np.where(valid_mask, 255, 0).astype(np.uint8)
-    return np.dstack([image, alpha]), None
-
-
-def render_legend(layer_name: str, metadata: dict[str, str]) -> None:
-    if "legend_min" not in metadata or "legend_max" not in metadata:
-        return
-
-    gradient_css = ", ".join(
-        f"rgb({int(color[0])}, {int(color[1])}, {int(color[2])})"
-        for color in LEGEND_COLORS
-    )
-    st.markdown(
-        (
-            f"**{layer_name}**  \n"
-            f"{metadata['legend_label']}: `{metadata['legend_min']}` to `{metadata['legend_max']}`"
-        )
-    )
-    st.markdown(
-        f"""
-        <div style="max-width: 420px; margin-bottom: 1rem;">
-            <div style="height: 16px; border-radius: 4px; border: 1px solid #999;
-                        background: linear-gradient(to right, {gradient_css});"></div>
-            <div style="display: flex; justify-content: space-between; font-size: 0.9rem;">
-                <span>{metadata['legend_min']}</span>
-                <span>{metadata['legend_max']}</span>
-            </div>
-        </div>
-        """,
+else:
+    st.sidebar.markdown(
+        '<div class="empty-state">'
+        '<div class="empty-state-icon">📂</div>'
+        '<div class="empty-state-text">No layers yet.<br>Upload a GeoJSON file to get started.</div>'
+        '</div>',
         unsafe_allow_html=True,
     )
 
+# ── Map ──────────────────────────────────────────────────────────────────────
 
-def add_city_markers(map_object: folium.Map) -> None:
-    kenya_cities = {
-        "Nairobi": [-1.286389, 36.817223],
-        "Mombasa": [-4.043477, 39.668206],
-        "Kisumu": [-0.101955, 34.761887],
-        "Nakuru": [-0.303099, 36.080154],
-        "Eldoret": [0.514277, 35.269314],
-    }
+def _extract_bounds(coords, bounds_list):
+    if not coords:
+        return
+    if isinstance(coords[0], (int, float)):
+        if len(coords) >= 2:
+            bounds_list.append([coords[1], coords[0]])
+        return
+    for part in coords:
+        _extract_bounds(part, bounds_list)
 
-    for city_name, [lat, lon] in kenya_cities.items():
-        folium.Marker(
-            location=[lat, lon],
-            popup=city_name,
-            tooltip=city_name,
-            icon=folium.Icon(color="red", icon="info-sign"),
-        ).add_to(map_object)
-
-
-local_tiff_files = discover_local_tiffs()
-
-st.sidebar.header("Select layers to show")
-uploaded_tiff = st.sidebar.file_uploader("Upload a TIFF file", type=["tif", "tiff"])
-show_markers = st.sidebar.checkbox("City markers", value=True)
-
-selected_sources: list[tuple[str, object]] = []
-
-if uploaded_tiff is not None:
-    selected_sources.append((f"Uploaded: {uploaded_tiff.name}", uploaded_tiff))
-
-if local_tiff_files:
-    st.sidebar.subheader("Local TIFF files")
-    for layer_name, tiff_path in local_tiff_files.items():
-        if st.sidebar.checkbox(layer_name, value=False):
-            selected_sources.append((layer_name, tiff_path))
-else:
-    st.sidebar.info("No local TIFF files were found in `data/`. Upload one to preview it.")
 
 m = folium.Map(
     location=[0.0236, 37.9062],
     zoom_start=6,
-    tiles="OpenStreetMap",
+    tiles="CartoDB dark_matter",
 )
 
-layer_previews: list[tuple[str, np.ndarray, dict[str, str]]] = []
-overlay_bounds: list[list[list[float]]] = []
+all_bounds = []
 
-for layer_name, source in selected_sources:
-    try:
-        image, _, bounds, metadata = read_raster(source)
-        layer_previews.append((layer_name, image, metadata))
+for idx, (name, layer) in enumerate(st.session_state.layers.items()):
+    if not layer["visible"]:
+        continue
 
-        if bounds is not None:
-            ImageOverlay(
-                image=image,
-                bounds=bounds,
-                opacity=0.7,
-                interactive=True,
-                cross_origin=False,
-                name=layer_name,
-                zindex=1,
-            ).add_to(m)
-            overlay_bounds.append(bounds)
-        else:
-            st.warning(f"`{layer_name}` has no CRS metadata, so it can only be shown as an image preview.")
-    except Exception as exc:
-        st.error(f"Could not render `{layer_name}`: {exc}")
+    color = get_layer_color(idx)
+    geojson = layer["geojson"]
 
-if show_markers:
-    add_city_markers(m)
+    folium.GeoJson(
+        geojson,
+        name=name,
+        style_function=lambda _, c=color: {
+            "color": c["color"],
+            "weight": 2,
+            "fillColor": c["fill"],
+            "fillOpacity": 0.15,
+        },
+        marker_kwds={"radius": 6},
+    ).add_to(m)
 
-if overlay_bounds:
-    south = min(bounds[0][0] for bounds in overlay_bounds)
-    west = min(bounds[0][1] for bounds in overlay_bounds)
-    north = max(bounds[1][0] for bounds in overlay_bounds)
-    east = max(bounds[1][1] for bounds in overlay_bounds)
-    m.fit_bounds([[south, west], [north, east]])
+    for feature in geojson.get("features", []):
+        geom = feature.get("geometry") or {}
+        coords = geom.get("coordinates", [])
+        _extract_bounds(coords, all_bounds)
 
-folium.LayerControl().add_to(m)
+if all_bounds:
+    lats = [b[0] for b in all_bounds]
+    lons = [b[1] for b in all_bounds]
+    m.fit_bounds([[min(lats), min(lons)], [max(lats), max(lons)]])
 
-st_folium(m, width=1100, height=650)
-
-legend_layers = [
-    (layer_name, metadata)
-    for layer_name, _, metadata in layer_previews
-    if "legend_min" in metadata
-]
-
-if legend_layers:
-    st.subheader("Legend")
-    for layer_name, metadata in legend_layers:
-        render_legend(layer_name, metadata)
-
-if layer_previews:
-    st.subheader("TIFF Preview")
-    for layer_name, image, metadata in layer_previews:
-        st.markdown(
-            f"**{layer_name}**  \n"
-            f"CRS: `{metadata['crs']}` | Bands: `{metadata['bands']}` | Size: `{metadata['size']}`"
-        )
-        st.image(image, use_container_width=True)
-else:
-    st.info("Upload a TIFF file from the sidebar to display it on the page.")
+st_folium(m, use_container_width=True, height=1000, returned_objects=[])
