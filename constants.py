@@ -5,8 +5,6 @@ PAGE_CONFIG = {
     "initial_sidebar_state": "expanded",
 }
 
-RASTER_GRADIENT = "linear-gradient(to right, #ffffff, #d9d9d9, #bdbdbd, #969696, #636363, #252525)"
-
 LAYER_COLORS = [
     {"color": "#3b82f6", "fill": "#3b82f6"},
     {"color": "#10b981", "fill": "#10b981"},
@@ -21,6 +19,12 @@ LAYER_COLORS = [
 KENYA_CENTER = [-5.0, 37.9]
 KENYA_ZOOM = 7
 MAX_RASTER_DIM = 4096
+
+RASTER_LEGEND_GRADIENT = "linear-gradient(to right, #ffffff, #d9d9d9, #bdbdbd, #969696, #636363, #252525)"
+HEATMAP_LEGEND_GRADIENT = "linear-gradient(to right, rgba(0,0,255,0), #0000ff, #00ff00, #ffff00, #ff0000)"
+LEGEND_CONTAINER_STYLE = "margin: 2px 0 10px 1.75rem;"
+LEGEND_BAR_STYLE = "height: 10px; border-radius: 4px;"
+LEGEND_LABELS_STYLE = "display:flex; justify-content:space-between; font-size:0.7rem; color:#94a3b8; margin-top:2px;"
 
 APP_CSS = """
 <style>
@@ -169,18 +173,5 @@ APP_CSS = """
         color: #93c5fd !important;
     }
 
-    .legend-bar {
-        height: 10px;
-        border-radius: 4px;
-        margin-top: 4px;
-    }
-
-    .legend-labels {
-        display: flex;
-        justify-content: space-between;
-        font-size: 0.7rem;
-        color: #94a3b8 !important;
-        margin-top: 2px;
-    }
 </style>
 """

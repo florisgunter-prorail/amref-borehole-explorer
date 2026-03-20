@@ -27,10 +27,6 @@ def parse_geojson(uploaded_file) -> dict | None:
         return None
 
 
-def count_features(geojson: dict) -> int:
-    return len(geojson.get("features", []))
-
-
 def is_point_layer(geojson: dict) -> bool:
     features = geojson.get("features", [])
     if not features:

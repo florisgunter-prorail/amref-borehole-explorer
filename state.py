@@ -4,7 +4,6 @@ import streamlit as st
 def initialize_layer_state() -> None:
     if "layers" not in st.session_state:
         st.session_state.layers = {}
-        return
 
     stale = [
         key
