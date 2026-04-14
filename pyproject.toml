@@ -1,24 +1,20 @@
 [project]
 name = "amrefboreholes"
 version = "0.1.0"
-description = ""
-authors = [
-    {name = "PRORAILNL\\Guusje.Scheijen",email = "guusje.scheijen@prorail.nl"}
-]
+description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "streamlit (>=1.55.0,<2.0.0)",
-    "pydeck (>=0.9.1,<0.10.0)",
-    "folium (>=0.20.0,<0.21.0)",
-    "streamlit-folium (>=0.26.2,<0.27.0)",
-    "rasterio (>=1.5.0,<2.0.0)",
+    "azure-identity>=1.19.0",
+    "azure-keyvault-secrets>=4.9.0",
+    "bs4>=0.0.2",
+    "langchain>=1.2.15",
+    "langchain-openai>=1.1.12",
+    "matplotlib>=3.10.8",
+    "openai>=1.0.0",
+    "pandas>=3.0.2",
+    "python-dotenv>=1.0.0",
+    "scikit-learn>=1.8.0",
+    "tqdm>=4.67.3",
+    "xgboost>=3.2.0",
 ]
-
-[tool.poetry]
-package-mode = false
-
-
-[build-system]
-requires = ["poetry-core>=2.0.0,<3.0.0"]
-build-backend = "poetry.core.masonry.api"
