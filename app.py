@@ -79,6 +79,17 @@ def heatmap_legend_html() -> str:
         "</div></div>"
     )
 
+
+def _merge_leaflet_bounds(bounds_list: list[list[list[float]]]) -> list[list[float]] | None:
+    if not bounds_list:
+        return None
+
+    south = min(b[0][0] for b in bounds_list)
+    west = min(b[0][1] for b in bounds_list)
+    north = max(b[1][0] for b in bounds_list)
+    east = max(b[1][1] for b in bounds_list)
+    return [[south, west], [north, east]]
+
 # ── Sidebar ──────────────────────────────────────────────────────────────────
 
 st.sidebar.markdown('<div class="sidebar-title">Borehole Explorer</div>', unsafe_allow_html=True)
@@ -179,6 +190,15 @@ for fname, bdata in base_layer_data.items():
 
 for idx, (name, layer) in enumerate(st.session_state.layers.items()):
     add_uploaded_layer_to_map(m, idx, format_layer_name(name), layer)
+
+uploaded_raster_bounds = [
+    layer["raster"]["bounds"]
+    for layer in st.session_state.layers.values()
+    if layer.get("type") == "raster" and layer.get("raster", {}).get("bounds")
+]
+fit_bounds = _merge_leaflet_bounds(uploaded_raster_bounds)
+if fit_bounds is not None:
+    m.fit_bounds(fit_bounds)
 
 add_roads_layer(m)
 style_layer_control(m)

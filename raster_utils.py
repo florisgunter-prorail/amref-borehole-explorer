@@ -28,17 +28,23 @@ def _process_raster(band_raw, nodata, bounds, h, w):
     """Normalize a raw band array and apply the Greys colormap."""
     band = band_raw.astype(np.float64)
 
+    # Treat invalid values as transparent and robustly support NaN nodata.
+    mask = ~np.isfinite(band)
     if nodata is not None:
-        mask = band == nodata
-    else:
-        mask = np.isnan(band)
+        if np.isnan(nodata):
+            mask |= np.isnan(band)
+        else:
+            mask |= band == nodata
 
     valid = band[~mask]
     if valid.size == 0:
         return None
 
     p2, p98 = float(np.percentile(valid, 2)), float(np.percentile(valid, 98))
-    if p98 == p2:
+    if not np.isfinite(p2) or not np.isfinite(p98):
+        return None
+
+    if p98 <= p2:
         normalized = np.zeros_like(band)
     else:
         normalized = np.clip((band - p2) / (p98 - p2), 0, 1)
