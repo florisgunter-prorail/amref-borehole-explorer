@@ -4,6 +4,87 @@ from folium.plugins import HeatMap
 from constants import LAYER_COLORS
 
 
+_CATEGORY_COLORS = [
+    "#2563eb",
+    "#16a34a",
+    "#f59e0b",
+    "#dc2626",
+    "#7c3aed",
+    "#0891b2",
+    "#ca8a04",
+    "#be185d",
+    "#0f766e",
+    "#475569",
+]
+
+
+def _get_polygon_category_field(geojson: dict) -> str | None:
+    features = geojson.get("features", [])
+    if not features:
+        return None
+
+    candidate_keys = {}
+    preferred_tokens = ("type", "class", "cat", "comb", "group", "zone", "unit", "geo", "lith")
+
+    for feature in features:
+        props = feature.get("properties") or {}
+        for key, value in props.items():
+            if value is None:
+                continue
+            candidate_keys.setdefault(key, set()).add(str(value))
+
+    scored = []
+    for key, values in candidate_keys.items():
+        unique_count = len(values)
+        if unique_count <= 1 or unique_count > 12:
+            continue
+
+        score = unique_count
+        lower_key = key.lower()
+        if any(token in lower_key for token in preferred_tokens):
+            score += 100
+        scored.append((score, key))
+
+    if not scored:
+        return None
+
+    scored.sort(reverse=True)
+    return scored[0][1]
+
+
+def _build_category_color_map(geojson: dict, category_field: str) -> dict[str, str]:
+    values = []
+    for feature in geojson.get("features", []):
+        value = (feature.get("properties") or {}).get(category_field)
+        if value is None:
+            continue
+        text = str(value)
+        if text not in values:
+            values.append(text)
+
+    color_map = {}
+    for idx, value in enumerate(values):
+        color_map[value] = _CATEGORY_COLORS[idx % len(_CATEGORY_COLORS)]
+    return color_map
+
+
+def _safe_tooltip_field(geojson: dict, preferred_field: str | None) -> str | None:
+    features = geojson.get("features", [])
+    if not features:
+        return None
+
+    first_props = features[0].get("properties") or {}
+    first_keys = set(first_props.keys())
+    if not first_keys:
+        return None
+
+    if preferred_field and preferred_field in first_keys:
+        return preferred_field
+    if "country" in first_keys:
+        return "country"
+    return next(iter(first_keys))
+
+
 def get_layer_color(index: int) -> dict:
     return LAYER_COLORS[index % len(LAYER_COLORS)]
 
@@ -132,15 +213,34 @@ def add_uploaded_layer_to_map(map_obj, index: int, name: str, layer: dict) -> No
             },
         ).add_to(layer_group)
     else:
+        category_field = _get_polygon_category_field(geojson)
+        category_color_map = _build_category_color_map(geojson, category_field) if category_field else {}
+
+        def style_uploaded_polygon(feature, c=color, field=category_field, cmap=category_color_map):
+            props = feature.get("properties") or {}
+            category_value = str(props.get(field)) if field and props.get(field) is not None else None
+            fill = cmap.get(category_value, c["fill"])
+            return {
+                "color": c["color"],
+                "weight": 2,
+                "fillColor": fill,
+                "fillOpacity": 0.45,
+            }
+
+        tooltip = None
+        tooltip_field = _safe_tooltip_field(geojson, category_field)
+        if tooltip_field is not None:
+            tooltip = folium.GeoJsonTooltip(
+                fields=[tooltip_field],
+                aliases=[f"{tooltip_field}:"],
+                sticky=False,
+            )
+
         folium.GeoJson(
             geojson,
             name=name,
-            style_function=lambda _, c=color: {
-                "color": c["color"],
-                "weight": 2,
-                "fillColor": c["fill"],
-                "fillOpacity": 0.15,
-            },
+            style_function=style_uploaded_polygon,
+            tooltip=tooltip,
             marker_kwds={"radius": 6},
         ).add_to(layer_group)
     layer_group.add_to(map_obj)
