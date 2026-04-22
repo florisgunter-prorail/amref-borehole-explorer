@@ -12,7 +12,6 @@ venv/
 
 # Data
 data/
-data_full/
 
 # IDE
 .vscode/
