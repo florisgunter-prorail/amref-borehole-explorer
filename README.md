@@ -61,12 +61,12 @@ If `python` is not recognized, install Python from python.org and restart PowerS
 
 ```powershell
 git lfs install
-git clone <private-github-repo-url>
+git clone https://github.com/florisgunter-prorail/amref-borehole-explorer.git
 cd amref_boreholes
 git lfs pull
 ```
 
-Replace `<private-github-repo-url>` with the private repository URL shared for the AMREF project.
+The repository is private. Ask ProRail for GitHub access if the clone command returns a permission error.
 
 If Git LFS is not installed, large files may download as small pointer files instead of real data. Install Git LFS and run `git lfs pull` again.
 
