@@ -1,7 +1,4 @@
-# Archive
-archive/
-
-# Python
+﻿# Python
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -10,9 +7,26 @@ build/
 .venv/
 venv/
 
-# Data
-data/
+# Local-only data variants
 data_full/
+
+# Secrets / credentials
+.streamlit/secrets.toml
+gee_service_account.json
+*_service_account.json
+.env
+
+# Runtime caches
+.gee_cache/
+.feature_cache/
+
+# Generated model artifacts
+models/
+
+# Development-only generated artifacts
+dev/logs/
+dev/reports/
+dev/archive/
 
 # IDE
 .vscode/

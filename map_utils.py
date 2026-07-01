@@ -246,6 +246,73 @@ def add_uploaded_layer_to_map(map_obj, index: int, name: str, layer: dict) -> No
     layer_group.add_to(map_obj)
 
 
+def add_catalog_raster(map_obj, spec, raster: dict) -> None:
+    """Add a local raster to the map using styling from a LayerSpec."""
+    layer_group = folium.FeatureGroup(name=spec.name, show=spec.show_by_default)
+    folium.raster_layers.ImageOverlay(
+        image=raster["rgba"],
+        bounds=raster["bounds"],
+        opacity=spec.opacity,
+        name=spec.name,
+    ).add_to(layer_group)
+    layer_group.add_to(map_obj)
+
+
+def add_catalog_vector(map_obj, spec, geojson: dict) -> None:
+    """Add a local vector layer to the map using styling from a LayerSpec.
+
+    Uses geology-style categorical colours when the GeoJSON carries a natural
+    category field, otherwise falls back to a single translucent fill.
+    """
+    layer_group = folium.FeatureGroup(name=spec.name, show=spec.show_by_default)
+
+    palette = spec.palette or _CATEGORY_COLORS
+    category_field = _get_polygon_category_field(geojson)
+    color_map: dict[str, str] = {}
+    if category_field:
+        values = []
+        for feature in geojson.get("features", []):
+            value = (feature.get("properties") or {}).get(category_field)
+            if value is None:
+                continue
+            text = str(value)
+            if text not in values:
+                values.append(text)
+        color_map = {value: palette[idx % len(palette)] for idx, value in enumerate(values)}
+
+    fallback_fill = palette[0] if palette else "#3b82f6"
+
+    def style_function(feature, field=category_field, cmap=color_map):
+        if field is None:
+            fill = fallback_fill
+        else:
+            value = (feature.get("properties") or {}).get(field)
+            fill = cmap.get(str(value) if value is not None else "", fallback_fill)
+        return {
+            "color": "#1f2937",
+            "weight": 0.6,
+            "fillColor": fill,
+            "fillOpacity": spec.opacity,
+        }
+
+    tooltip = None
+    tooltip_field = _safe_tooltip_field(geojson, category_field)
+    if tooltip_field is not None:
+        tooltip = folium.GeoJsonTooltip(
+            fields=[tooltip_field],
+            aliases=[f"{tooltip_field}:"],
+            sticky=False,
+        )
+
+    folium.GeoJson(
+        geojson,
+        name=spec.name,
+        style_function=style_function,
+        tooltip=tooltip,
+    ).add_to(layer_group)
+    layer_group.add_to(map_obj)
+
+
 def add_roads_layer(map_obj) -> None:
     folium.TileLayer(
         tiles="https://tiles.stadiamaps.com/tiles/stamen_toner_lines/{z}/{x}/{y}{r}.png",
@@ -296,17 +363,17 @@ def style_layer_control(map_obj) -> None:
 
                 .leaflet-control-layers {
                     border: 0 !important;
-                    border-radius: 18px !important;
-                    background: rgba(255, 255, 255, 0.96) !important;
+                    border-radius: 16px !important;
+                    background: rgba(255, 255, 255, 0.97) !important;
                     box-shadow: 0 18px 48px rgba(15, 23, 42, 0.20) !important;
                     overflow: hidden;
                 }
 
                 .leaflet-control-layers-toggle {
-                    width: 46px !important;
-                    height: 46px !important;
+                    width: 44px !important;
+                    height: 44px !important;
                     background-image: none !important;
-                    background: rgba(255, 255, 255, 0.96) !important;
+                    background: rgba(255, 255, 255, 0.97) !important;
                     border-radius: 14px !important;
                     position: relative;
                     box-shadow: 0 18px 48px rgba(15, 23, 42, 0.20) !important;
@@ -326,22 +393,70 @@ def style_layer_control(map_obj) -> None:
 
                 .leaflet-control-layers-expanded {
                     padding: 0 !important;
-                    min-width: 280px;
+                    min-width: 240px;
+                    max-width: 260px;
+                    max-height: min(60vh, 520px);
+                    display: flex !important;
+                    flex-direction: column;
+                    overflow: hidden !important;
+                }
+
+                .lc-header {
+                    position: sticky;
+                    top: 0;
+                    z-index: 2;
+                    background: rgba(255, 255, 255, 0.97);
+                    padding: 10px 12px 8px;
+                    border-bottom: 1px solid #e2e8f0;
+                }
+
+                .lc-header-title {
+                    color: #0f172a;
+                    font-size: 0.78rem;
+                    font-weight: 700;
+                    letter-spacing: 0.04em;
+                    text-transform: uppercase;
+                    margin-bottom: 6px;
+                }
+
+                .lc-search {
+                    width: 100%;
+                    box-sizing: border-box;
+                    border: 1px solid #cbd5e1;
+                    border-radius: 8px;
+                    padding: 5px 8px;
+                    font-size: 0.75rem;
+                    color: #0f172a;
+                    background: #f8fafc;
+                    outline: none;
+                    transition: border-color 0.15s ease, background 0.15s ease;
+                }
+
+                .lc-search:focus {
+                    border-color: #2563eb;
+                    background: #ffffff;
                 }
 
                 .leaflet-control-layers-list {
-                    padding: 14px;
+                    padding: 8px 10px 10px;
+                    overflow-y: auto;
+                    overflow-x: hidden;
+                    max-height: calc(min(60vh, 520px) - 62px);
+                    scrollbar-width: thin;
+                    scrollbar-color: #cbd5e1 transparent;
                 }
 
-                .leaflet-control-layers-list::before {
-                    content: "Map layers";
-                    display: block;
-                    margin-bottom: 10px;
-                    padding: 2px 4px 10px;
-                    color: #0f172a;
-                    font-size: 0.85rem;
-                    font-weight: 700;
-                    letter-spacing: 0.01em;
+                .leaflet-control-layers-list::-webkit-scrollbar {
+                    width: 6px;
+                }
+
+                .leaflet-control-layers-list::-webkit-scrollbar-thumb {
+                    background: #cbd5e1;
+                    border-radius: 3px;
+                }
+
+                .leaflet-control-layers-list::-webkit-scrollbar-track {
+                    background: transparent;
                 }
 
                 .leaflet-control-layers-base,
@@ -352,35 +467,38 @@ def style_layer_control(map_obj) -> None:
                 .leaflet-control-layers-overlays {
                     display: flex;
                     flex-direction: column;
-                    gap: 8px;
+                    gap: 2px;
                     margin: 0;
                 }
 
                 .leaflet-control-layers-overlays label {
                     display: flex;
                     align-items: center;
-                    gap: 10px;
+                    gap: 8px;
                     margin: 0;
-                    padding: 10px 12px;
-                    border: 1px solid #e2e8f0;
-                    border-radius: 12px;
-                    background: #f8fafc;
+                    padding: 4px 8px;
+                    border: 0;
+                    border-radius: 6px;
+                    background: transparent;
                     color: #0f172a;
-                    font-size: 0.92rem;
+                    font-size: 0.78rem;
                     font-weight: 500;
-                    line-height: 1.3;
-                    transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+                    line-height: 1.25;
+                    cursor: pointer;
+                    transition: background 0.12s ease;
                 }
 
                 .leaflet-control-layers-overlays label:hover {
                     background: #eff6ff;
-                    border-color: #bfdbfe;
-                    transform: translateY(-1px);
+                }
+
+                .leaflet-control-layers-overlays label.lc-hidden {
+                    display: none !important;
                 }
 
                 .leaflet-control-layers-selector {
-                    width: 16px;
-                    height: 16px;
+                    width: 14px;
+                    height: 14px;
                     margin: 0 !important;
                     accent-color: #2563eb;
                     flex: 0 0 auto;
@@ -390,7 +508,70 @@ def style_layer_control(map_obj) -> None:
                     flex: 1 1 auto;
                     word-break: break-word;
                 }
+
+                .lc-empty {
+                    padding: 8px;
+                    color: #64748b;
+                    font-size: 0.75rem;
+                    font-style: italic;
+                    text-align: center;
+                }
             </style>
+            <script>
+              (function() {
+                function decorate(control) {
+                  if (!control || control.dataset.lcDecorated === "1") return;
+                  control.dataset.lcDecorated = "1";
+
+                  var list = control.querySelector(".leaflet-control-layers-list");
+                  if (!list) return;
+
+                  // Inject sticky header with title + search input.
+                  var header = document.createElement("div");
+                  header.className = "lc-header";
+                  header.innerHTML =
+                    '<div class="lc-header-title">Map layers</div>' +
+                    '<input type="text" class="lc-search" placeholder="Filter layers...">';
+                  control.insertBefore(header, list);
+
+                  var input = header.querySelector(".lc-search");
+                  var empty = document.createElement("div");
+                  empty.className = "lc-empty";
+                  empty.textContent = "No layers match that filter.";
+                  empty.style.display = "none";
+                  list.appendChild(empty);
+
+                  // Stop Leaflet from eating keystrokes inside the search box.
+                  ["click", "dblclick", "mousedown", "touchstart", "keydown", "keyup"].forEach(function(evt) {
+                    input.addEventListener(evt, function(e) { e.stopPropagation(); });
+                  });
+
+                  function filter() {
+                    var q = input.value.trim().toLowerCase();
+                    var labels = list.querySelectorAll(".leaflet-control-layers-overlays label");
+                    var shown = 0;
+                    labels.forEach(function(lbl) {
+                      var txt = lbl.textContent.trim().toLowerCase();
+                      var match = !q || txt.indexOf(q) !== -1;
+                      lbl.classList.toggle("lc-hidden", !match);
+                      if (match) shown++;
+                    });
+                    empty.style.display = shown === 0 ? "block" : "none";
+                  }
+                  input.addEventListener("input", filter);
+                }
+
+                function scan() {
+                  document
+                    .querySelectorAll(".leaflet-control-layers.leaflet-control-layers-expanded")
+                    .forEach(decorate);
+                }
+
+                var obs = new MutationObserver(scan);
+                obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+                scan();
+              })();
+            </script>
             """
         )
     )

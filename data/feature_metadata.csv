@@ -1,0 +1,47 @@
+column,kind,group,dtype,non_null,n_unique,units,description
+borehole_row_id,identifier,location,int64,2999,2999,,Stable row id from the source borehole CSV; handy as a unique key.
+country,categorical,location,object,2999,29,,Country the borehole is in.
+site_name,identifier,location,object,2977,1458,,Free-text site/village label from the source CSV. Can be blank.
+longitude,numeric,location,float64,2999,2803,degrees,WGS84 longitude of the borehole.
+latitude,numeric,location,float64,2999,2803,degrees,WGS84 latitude of the borehole.
+yield,target,target,float64,2999,522,L/s,Measured borehole yield. Zero and NaN yields have already been dropped.
+data_type,split,split,object,2999,2,,Original train/test split flag from the source dataset.
+depth_to_water_class,categorical,set2_grids,object,2999,6,class,BGS depth-to-water band at the nearest grid cell (VS/S/SM/MD/D/VD).
+depth_to_water_distance_km,numeric,set2_grids,float64,2999,2848,km,Distance from the borehole to the nearest depth-to-water grid cell.
+groundwater_productivity_class,categorical,set2_grids,object,2921,5,class,BGS groundwater productivity band at the nearest grid cell (VL/L/M/H/VH).
+groundwater_productivity_distance_km,numeric,set2_grids,float64,2999,2850,km,Distance from the borehole to the nearest productivity grid cell.
+groundwater_storage_class,categorical,set2_grids,object,2999,6,class,BGS groundwater storage band at the nearest grid cell (VL/L/M/H/VH).
+groundwater_storage_distance_km,numeric,set2_grids,float64,2999,2850,km,Distance from the borehole to the nearest storage grid cell.
+lake_cover,numeric,set1_static,float64,2996,74,fraction 0-1,ERA5 fractional lake cover at the nearest static grid cell.
+high_vegetation_cover,numeric,set1_static,float64,2996,219,fraction 0-1,ERA5 high-vegetation cover fraction at the nearest static grid cell.
+low_vegetation_cover,numeric,set1_static,float64,2996,460,fraction 0-1,ERA5 low-vegetation cover fraction at the nearest static grid cell.
+geopotential,numeric,set1_static,float64,2996,682,m^2 s^-2,ERA5 surface geopotential (proxy for elevation) at the nearest static grid cell.
+soil_type,categorical,set1_static,float64,2996,6,code,ERA5 soil type code (integer-valued categorical).
+high_vegetation_type,categorical,set1_static,float64,2996,4,code,ERA5 high-vegetation type code (integer-valued categorical).
+low_vegetation_type,categorical,set1_static,float64,2996,8,code,ERA5 low-vegetation type code (integer-valued categorical).
+set1_static_distance_km,numeric,set1_static,float64,2996,2845,km,Distance from the borehole to the nearest ERA5 static grid cell.
+skin_reservoir_content_mean,numeric,set1_dynamic,float64,2991,720,m of water equivalent,ERA5 time-mean skin reservoir water content.
+soil_water_layer_1_mean,numeric,set1_dynamic,float64,2991,721,m^3 m^-3,"ERA5 time-mean volumetric soil water, layer 1 (0-7 cm)."
+soil_water_layer_2_mean,numeric,set1_dynamic,float64,2991,721,m^3 m^-3,"ERA5 time-mean volumetric soil water, layer 2 (7-28 cm)."
+soil_water_layer_3_mean,numeric,set1_dynamic,float64,2991,720,m^3 m^-3,"ERA5 time-mean volumetric soil water, layer 3 (28-100 cm)."
+soil_water_layer_4_mean,numeric,set1_dynamic,float64,2991,720,m^3 m^-3,"ERA5 time-mean volumetric soil water, layer 4 (100-289 cm)."
+evaporation_mean,numeric,set1_dynamic,float64,2991,721,m of water equivalent per day,ERA5 time-mean evaporation (negative values = net loss).
+total_precipitation_mean,numeric,set1_dynamic,float64,2991,721,m of water equivalent per day,ERA5 time-mean total precipitation.
+leaf_area_index_high_vegetation_mean,numeric,set1_dynamic,float64,2991,310,m^2 m^-2,ERA5 time-mean leaf-area index over high vegetation.
+leaf_area_index_low_vegetation_mean,numeric,set1_dynamic,float64,2991,644,m^2 m^-2,ERA5 time-mean leaf-area index over low vegetation.
+set1_dynamic_distance_km,numeric,set1_dynamic,float64,2993,2844,km,Distance from the borehole to the nearest ERA5 dynamic grid cell.
+set3_hgcomb_code,categorical,set3_hydrogeology,object,2885,29,code,"BGS combined hydrogeology code (aquifer type + productivity string, e.g. U-M/H)."
+set3_geology_label,categorical,set3_hydrogeology,object,2951,46,,Descriptive geological unit label (e.g. 'Tertiary-Quaternary: unconsolidated sediments').
+set3_aquifer_type_class,categorical,set3_hydrogeology,object,2885,8,,Aquifer type parsed from the hydrogeology code (unconsolidated / fractured / karstic / combined).
+set3_aquifer_productivity_ordinal,numeric,set3_hydrogeology,float64,2885,6,ordinal 1-5,Aquifer productivity as an ordinal score derived from the BGS bands (higher = more productive).
+set3_aquifer_variability_flag,flag,set3_hydrogeology,float64,2951,2,0/1,"1 if the hydrogeology code encodes significant variability within the unit, else 0."
+set3_aquifer_is_combined,flag,set3_hydrogeology,float64,2951,2,0/1,"1 if the unit is tagged as a combined (multi-type) aquifer, else 0."
+set3_polygon_area_km2,numeric,set3_hydrogeology,float64,2951,131,km^2,Area of the hydrogeology polygon the borehole falls in.
+set3_dist_to_boundary_km,numeric,set3_hydrogeology,float64,2951,2802,km,Distance from the borehole to the nearest polygon boundary.
+set3_aquifer_diversity_5km,numeric,set3_hydrogeology,float64,2951,4,count,Count of distinct aquifer types within 5 km of the borehole.
+set3_nearest_different_aquifer_km,numeric,set3_hydrogeology,float64,2951,2802,km,Distance to the nearest polygon with a different aquifer type.
+set3_nearest_surface_water_km,numeric,set3_hydrogeology,float64,2934,2721,km,Distance to the nearest mapped surface-water polygon (lake/river unit).
+set3_unconsolidated_overburden_present,flag,set3_hydrogeology,float64,38,2,0/1,1 if an unconsolidated overburden unit is present at the borehole; mostly NaN (only populated where the data resolves it).
+set3_unconsolidated_overburden_class,categorical,set3_hydrogeology,object,34,3,,Overburden unit label where present; mostly NaN.
+set3_fallback_used,flag,set3_hydrogeology,int64,2999,2,0/1,"1 if the spatial join had to fall back to the nearest polygon (point was outside all polygons), else 0."
+set3_missing,flag,set3_hydrogeology,int64,2999,2,0/1,"1 if no set3 polygon could be resolved for this borehole at all, else 0."

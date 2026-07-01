@@ -1,0 +1,14 @@
+﻿# Notice
+
+This private repository contains source code, project data, and technical deliverables for the Kenya Borehole Explorer.
+
+The application source code was developed by **ProRail** for **AMREF**. The MIT License in `LICENSE` applies only to source code files. It does not apply to:
+
+- `dev/deliverables/`
+- `data/`
+- `models/`
+- generated reports, logs, caches, or other project artifacts
+
+The technical documents and project data are shared for AMREF and approved partner project use. Do not redistribute them outside the approved project team without permission from the relevant data or document owner.
+
+Some documents may include consultant reports, site names, coordinates, water quality results, and borehole construction details. Treat them as project-sensitive materials even when the repository is private.
