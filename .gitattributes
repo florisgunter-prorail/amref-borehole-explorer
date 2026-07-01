@@ -8,5 +8,4 @@
 *.geojson filter=lfs diff=lfs merge=lfs -text
 *.joblib filter=lfs diff=lfs merge=lfs -text
 *.parquet filter=lfs diff=lfs merge=lfs -text
-*.png filter=lfs diff=lfs merge=lfs -text
 data/layers/**/*.txt filter=lfs diff=lfs merge=lfs -text
